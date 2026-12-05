@@ -1,0 +1,460 @@
+import math
+import time
+from datetime import datetime
+
+from tour_system import (AdventureTour, BeachTour, Booking, CONFIG_FILE, Customer,
+                         ExcursionTour, Tour, TourManager, create_sample_tours,
+                         days_from_now, read_table)
+
+MAX_NUMBER = 1_000_000_000
+MENU_ITEMS = (
+    "1 - Показати всі тури та бронювання",
+    "2 - Забронювати тур",
+    "3 - Пошук туру",
+    "4 - Показати бронювання",
+    "5 - Додати новий тур",
+    "6 - Поліморфізм (порахувати вартість)",
+    "7 - Наслідування і композиція",
+    "8 - Доступні тури (ітератор, від найдешевших)",
+    "9 - Фільтр турів (генератори)",
+    "10 - Порівняння турів (==, <, >)",
+    "11 - Додавання (__add__)",
+    "12 - __str__ та __repr__",
+    "13 - Time-Out бронювання",
+    "14 - Збій усередині with",
+    "15 - CSV-статистика напрямків",
+    "16 - Розрахунок для групи (функтор)",
+    "17 - Підтверджені бронювання (ітератор)",
+    "18 - Тури по сторінках (генератор)",
+    "19 - Зберегти стан системи (pickle)",
+    "20 - Відновити стан системи (pickle)",
+    "21 - CSV-звіт про бронювання",
+    "22 - Перечитати налаштування (JSON)",
+    "0 - Вихід (з автозбереженням)",
+)
+
+
+def read_number(prompt, convert, error):
+    try:
+        value = convert(input(prompt))
+    except ValueError:
+        raise ValueError(error)
+    if not -MAX_NUMBER <= value <= MAX_NUMBER or math.isnan(value):
+        raise ValueError(f"Число має бути в межах ±{MAX_NUMBER}.")
+    return value
+
+
+def read_int(prompt):
+    return read_number(prompt, int, "Введіть ціле число.")
+
+
+def read_float(prompt):
+    return read_number(prompt, float, "Введіть число.")
+
+
+def read_date(prompt):
+    try:
+        return datetime.strptime(input(prompt).strip(), "%d.%m.%Y").date()
+    except ValueError:
+        raise ValueError("Введіть дату у форматі ДД.ММ.РРРР.")
+
+
+def read_yes_no(prompt):
+    answer = input(f"{prompt} (так/ні): ").strip().lower()
+    if answer not in ("так", "ні"):
+        raise ValueError("Відповідь має бути «так» або «ні».")
+    return answer == "так"
+
+
+def read_tour(manager, prompt="\nНомер туру: "):
+    return manager.tour_at(read_int(prompt))
+
+
+def choose_tour(manager):
+    manager.show_all()
+    return read_tour(manager)
+
+
+def read_customer():
+    name = input("Ім'я клієнта: ")
+    email = input("Email: ")
+    phone = input("Телефон: ")
+    return Customer(name, email, phone)
+
+
+def read_two_tours(manager):
+    manager.show_all()
+    first = read_tour(manager, "\nНомер першого туру: ")
+    second = read_tour(manager, "Номер другого туру: ")
+    return first, second
+
+
+def create_tour():
+    print("\nТипи турів:")
+    print("1 - Пляжний")
+    print("2 - Екскурсійний")
+    print("3 - Пригодницький")
+
+    choice = input("Оберіть тип туру: ").strip()
+    if choice not in ("1", "2", "3"):
+        raise ValueError("Некоректний тип туру.")
+
+    title = input("Назва туру: ")
+    price = read_float("Ціна: ")
+    duration = read_int("Тривалість (днів): ")
+    direction = input("Напрямок (країна): ")
+    start_date = read_date("Дата початку (ДД.ММ.РРРР): ")
+    seats = read_int("Кількість місць: ")
+
+    match choice:
+        case "1":
+            return BeachTour(title, price, duration, read_yes_no("Все включено?"),
+                             direction, start_date, seats=seats)
+        case "2":
+            return ExcursionTour(title, price, duration, read_int("Кількість екскурсій: "),
+                                 direction, start_date, seats=seats)
+        case _:
+            return AdventureTour(title, price, duration, read_int("Складність (1-5): "),
+                                 direction, start_date, seats=seats)
+
+
+def show_objects_action(manager):
+    manager.show_all()
+    manager.show_bookings()
+
+
+def book_tour_action(manager):
+    tour = choose_tour(manager)
+    customer = read_customer()
+
+    with Booking(customer, tour, manager.config["booking_timeout"]) as booking:
+        if read_yes_no("Підтвердити бронювання?"):
+            booking.confirm()
+        else:
+            booking.cancel()
+
+    manager.add_booking(booking)
+
+
+def search_action(manager):
+    found = manager.find(input("Назва або тип туру: "))
+
+    if not found:
+        print("Нічого не знайдено.")
+    for tour in found:
+        print(tour)
+
+
+def add_tour_action(manager):
+    tour = create_tour()
+    manager.add_tour(tour)
+    print("\nТур створено і додано до списку:", tour)
+
+
+def polymorphism_action():
+    price = read_float("Базова ціна (грн): ")
+    start = days_from_now(30)
+    samples = [
+        BeachTour("Приклад пляжного", price, 5, True, "Туреччина", start),
+        ExcursionTour("Приклад екскурсійного", price, 5, 2, "Італія", start),
+        AdventureTour("Приклад пригодницького", price, 5, 4, "Україна", start),
+    ]
+
+    print(f"\nБазова ціна однакова: {price:.2f} грн. Метод calculate_final_price():")
+    for tour in samples:
+        print(f"{tour.tour_type.value}: {tour.calculate_final_price():.2f} грн")
+    print("(пляжний — все включено, екскурсійний — 2 екскурсії, пригодницький — складність 4)")
+
+
+def architecture_action(manager):
+    print("\n--- Наслідування (IS-A) ---")
+    for cls in (BeachTour, ExcursionTour, AdventureTour):
+        print(f"{cls.__name__} наслідує {cls.__bases__[0].__name__}: {issubclass(cls, Tour)}")
+
+    print("\n--- Композиція (HAS-A) ---")
+    print(f"TourManager містить список із {len(manager)} об'єктів Tour:")
+    for tour in manager.tours:
+        print(f"- {tour.title}: клас {type(tour).__name__}, "
+              f"є Tour: {isinstance(tour, Tour)}")
+
+
+def available_tours_action(manager):
+    print("\n--- Доступні для бронювання (від найдешевших) ---")
+    shown = 0
+    for shown, tour in enumerate(manager, start=1):
+        print(f"{shown}. {tour} | вільних місць: {tour.free_seats}")
+    if not shown:
+        print("Доступних турів немає.")
+
+
+def filter_action(manager):
+    print("\n1 - За напрямком")
+    print("2 - За бюджетом")
+    print("3 - За періодом")
+
+    match input("Оберіть фільтр: ").strip():
+        case "1":
+            tours = manager.by_direction(input("Напрямок: "))
+        case "2":
+            tours = manager.within_budget(read_float("Максимальна ціна (грн): "))
+        case "3":
+            start = read_date("Початок періоду (ДД.ММ.РРРР): ")
+            tours = manager.in_period(start, read_date("Кінець періоду (ДД.ММ.РРРР): "))
+        case _:
+            raise ValueError("Некоректний фільтр.")
+
+    shown = 0
+    for shown, tour in enumerate(tours, start=1):
+        print(f"{shown}. {tour}")
+    if not shown:
+        print("Нічого не знайдено.")
+
+
+def compare_action(manager):
+    first, second = read_two_tours(manager)
+
+    print(f"\nЦіна: {first.total_price:.2f} грн проти {second.total_price:.2f} грн")
+    print(f"first < second: {first < second}")
+    print(f"first > second: {first > second}")
+    print(f"first == second: {first == second}")
+
+    earlier = first if first.start_date <= second.start_date else second
+    print(f"Раніше починається: {earlier.title} ({earlier.start_date:%d.%m.%Y})")
+
+    for criterion, label in (("price", "ціною"), ("date", "датою початку")):
+        print(f"\nТури за {label}:")
+        for tour in manager.sorted_by(criterion):
+            print(f"- {tour.title}: {tour.total_price:.2f} грн, {tour.start_date:%d.%m.%Y}")
+
+
+def add_action(manager):
+    first, second = read_two_tours(manager)
+    fee = read_float("Сервісний збір (грн): ")
+
+    print(f"\nTour + Tour: {first.total_price:.2f} + {second.total_price:.2f} = "
+          f"{first + second:.2f} грн")
+
+    with_fee = first + fee
+    print(f"Tour + число: {with_fee.total_price:.2f} грн "
+          f"(збір {with_fee.service_fee:.2f} грн)")
+    print(f"Оригінал не змінено: {first.total_price:.2f} грн, "
+          f"це той самий об'єкт: {with_fee is first}")
+
+    try:
+        first + "збір"
+    except TypeError as error:
+        print("Помилка:", error)
+
+
+def str_repr_action(manager):
+    tour = manager.tour_at(1)
+    customer = Customer("Іван Петренко", "ivan@example.com", "+380501234567")
+    print("\nprint(tour):")
+    print(tour)
+    print("\nrepr(tour):")
+    print(repr(tour))
+    print("\nprint([tour, customer]):")
+    print([tour, customer])
+    print("\nrepr(manager):")
+    print(repr(manager))
+
+
+def timeout_action(manager):
+    tour = choose_tour(manager)
+    customer = read_customer()
+
+    with Booking(customer, tour, timeout=1) as booking:
+        booking.confirm()
+        print("Клієнт довго оплачує (пауза 2 с)...")
+        time.sleep(2)
+
+    manager.add_booking(booking)
+    print(f"Вільних місць після бронювання: {tour.free_seats}")
+
+
+def failure_action(manager):
+    tour = choose_tour(manager)
+    customer = read_customer()
+    print(f"Вільних місць до бронювання: {tour.free_seats}")
+
+    try:
+        with Booking(customer, tour, manager.config["booking_timeout"]) as booking:
+            booking.confirm()
+            raise RuntimeError("Збій платіжної системи")
+    except RuntimeError as error:
+        print("Помилку перехоплено ззовні:", error)
+
+    manager.add_booking(booking)
+    print(f"Вільних місць після збою: {tour.free_seats}")
+
+
+def print_table(filename):
+    for row in read_table(filename):
+        print(" | ".join(row))
+
+
+def statistics_action(manager):
+    filename = manager.config["stats_file"]
+    manager.export_statistics(filename)
+    print(f"\nСтатистику популярності напрямків збережено у {filename}:")
+    print_table(filename)
+
+
+def quote_action(manager):
+    tour = choose_tour(manager)
+    guests = read_int("Кількість осіб: ")
+    quoter = manager.quoter
+    quote = quoter(tour, guests)
+
+    print(f"\nВартість для {guests} осіб: {quote:.2f} грн")
+    print(f"Викликів функтора: {quoter.calls_count}, "
+          f"сума всіх розрахунків: {quoter.total_quoted:.2f} грн")
+    print(f"Останні розрахунки (до {quoter.HISTORY_SIZE}):")
+    for title, count, price in quoter.history:
+        print(f"- {title} | {count} осіб | {price:.2f} грн")
+
+
+def confirmed_bookings_action(manager):
+    print("\n--- Підтверджені бронювання (власний ітератор) ---")
+    shown = 0
+    for shown, booking in enumerate(manager.confirmed_bookings(), start=1):
+        print(f"{shown}. {booking}")
+    if not shown:
+        print("Підтверджених бронювань немає. Спершу забронюйте тур (пункт 2).")
+
+
+def pages_action(manager):
+    print(f"\n--- Тури по {manager.config['page_size']} на сторінці (генератор) ---")
+    for number, page in enumerate(manager.tours_by_pages(), start=1):
+        print(f"\nСторінка {number}:")
+        for tour in page:
+            print(f"- {tour}")
+
+
+def save_action(manager):
+    filename = manager.config["backup_file"]
+    manager.save_state(filename)
+    print(f"\nСтан системи збережено у {filename}: {manager!r}")
+
+
+def load_action(manager):
+    filename = manager.config["backup_file"]
+    manager.load_state(filename)
+    print(f"\nСтан системи відновлено з {filename}: {manager!r}")
+
+
+def report_action(manager):
+    filename = manager.config["report_file"]
+    count = manager.export_report(filename)
+    print(f"\nЗвіт про бронювання ({count} записів) збережено у {filename}:")
+    print_table(filename)
+
+
+def config_action(manager):
+    manager.load_config(CONFIG_FILE)
+    print(f"\nНалаштування з {CONFIG_FILE}:")
+    for key, value in manager.config.items():
+        print(f"- {key}: {value}")
+
+
+def print_menu(manager):
+    line = "=" * 44
+    print(f"\n{line}")
+    print(f" {manager.config['agency_name']}")
+    print(line)
+    print("\n".join(MENU_ITEMS))
+    print(line)
+
+
+def dispatch(manager, command):
+    match command:
+        case "1":
+            show_objects_action(manager)
+        case "2":
+            book_tour_action(manager)
+        case "3":
+            search_action(manager)
+        case "4":
+            manager.show_bookings()
+        case "5":
+            add_tour_action(manager)
+        case "6":
+            polymorphism_action()
+        case "7":
+            architecture_action(manager)
+        case "8":
+            available_tours_action(manager)
+        case "9":
+            filter_action(manager)
+        case "10":
+            compare_action(manager)
+        case "11":
+            add_action(manager)
+        case "12":
+            str_repr_action(manager)
+        case "13":
+            timeout_action(manager)
+        case "14":
+            failure_action(manager)
+        case "15":
+            statistics_action(manager)
+        case "16":
+            quote_action(manager)
+        case "17":
+            confirmed_bookings_action(manager)
+        case "18":
+            pages_action(manager)
+        case "19":
+            save_action(manager)
+        case "20":
+            load_action(manager)
+        case "21":
+            report_action(manager)
+        case "22":
+            config_action(manager)
+        case "0" | "exit":
+            save_action(manager)
+            print("До побачення!")
+            return False
+        case _:
+            print(f"Невідома команда «{command}». Введіть номер пункту меню від 0 до 22.")
+    return True
+
+
+def start_manager():
+    manager = TourManager()
+    try:
+        manager.load_config(CONFIG_FILE)
+        print(f"Налаштування завантажено з {CONFIG_FILE}.")
+    except (ValueError, OSError) as error:
+        print(f"Помилка: {error} Використано налаштування за замовчуванням.")
+
+    try:
+        manager.load_state(manager.config["backup_file"])
+        print(f"Стан відновлено з резервної копії: {manager!r}")
+    except (ValueError, OSError) as error:
+        print(f"{error} Завантажено демонстраційні тури.")
+        for tour in create_sample_tours():
+            manager.add_tour(tour)
+    return manager
+
+
+def main():
+    manager = start_manager()
+    running = True
+
+    while running:
+        try:
+            print_menu(manager)
+            running = dispatch(manager, input("Ваш вибір: ").strip().lower())
+        except ValueError as error:
+            print("\nПомилка:", error)
+        except OSError as error:
+            print("\nПомилка роботи з файлом:", error)
+        except (KeyboardInterrupt, EOFError):
+            print("\nРоботу перервано користувачем.")
+            running = dispatch(manager, "0")
+
+
+if __name__ == "__main__":
+    main()
