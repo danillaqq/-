@@ -1,0 +1,10 @@
+{
+    "agency_name": "ТУРАГЕНТСТВО «МАНДРІВНИК»",
+    "page_size": 3,
+    "booking_timeout": 60,
+    "group_size": 4,
+    "group_discount": 0.1,
+    "backup_file": "agency_state.pkl",
+    "report_file": "bookings_report.csv",
+    "stats_file": "tour_statistics.csv"
+}
